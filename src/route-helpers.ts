@@ -247,6 +247,25 @@ export function resolvePrimaryOrgClaims(cs: ClerkStore, user: ClerkUser): Primar
   };
 }
 
+// A session's org claims: `override` when given (`getToken({ organizationId })`),
+// else the organization setActive chose for it, else the user's first
+// membership. `null` either way means no organization. An organization the user
+// no longer belongs to gives no org claims rather than another one's.
+export function resolveSessionOrgClaims(
+  cs: ClerkStore,
+  user: ClerkUser,
+  session: ClerkSession,
+  override?: string | null,
+): PrimaryOrgClaims {
+  const orgId = override !== undefined ? override : session.last_active_organization_id;
+  if (orgId === undefined) return resolvePrimaryOrgClaims(cs, user);
+  if (!orgId) return {};
+  const membership = cs.memberships.findBy("user_id", user.clerk_id).find((m) => m.org_id === orgId);
+  const org = cs.organizations.findOneBy("clerk_id", orgId);
+  if (!membership || !org) return {};
+  return { orgId, orgRole: membership.role, orgSlug: org.slug, orgPermissions: membership.permissions };
+}
+
 export function findUserByRef(cs: ClerkStore, ref: string): ClerkUser | undefined {
   return cs.users.findOneBy("clerk_id", ref);
 }

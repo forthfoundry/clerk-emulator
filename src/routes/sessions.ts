@@ -7,7 +7,7 @@ import {
   parsePagination,
   sessionResponse,
   readJsonBody,
-  resolvePrimaryOrgClaims,
+  resolveSessionOrgClaims,
   clerkApiTokenVersion,
 } from "../route-helpers.js";
 import { getClerkStore } from "../store.js";
@@ -109,7 +109,7 @@ export function sessionRoutes({ app, store, baseUrl, tokenMap }: RouteContext): 
       user,
       sessionId,
       baseUrl,
-      resolvePrimaryOrgClaims(cs, user),
+      resolveSessionOrgClaims(cs, user, session),
       clerkApiTokenVersion(c),
     );
 
@@ -138,7 +138,7 @@ export function sessionRoutes({ app, store, baseUrl, tokenMap }: RouteContext): 
       user,
       sessionId,
       baseUrl,
-      resolvePrimaryOrgClaims(cs, user),
+      resolveSessionOrgClaims(cs, user, session),
       clerkApiTokenVersion(c),
     );
 

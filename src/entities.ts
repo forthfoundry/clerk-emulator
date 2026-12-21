@@ -83,6 +83,12 @@ export interface ClerkSession extends Entity {
   client_id: string;
   status: "active" | "revoked" | "ended";
   last_active_at: number | null;
+  /**
+   * The organization setActive chose for this session. Absent until it chooses
+   * one, when the session's token carries the user's first membership; `null`
+   * is the personal account, with no organization.
+   */
+  last_active_organization_id?: string | null;
   expire_at: number;
   abandon_at: number;
   created_at_unix: number;
