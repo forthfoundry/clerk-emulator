@@ -110,6 +110,11 @@ export function userResponse(user: ClerkUser, emailAddresses: ClerkEmailAddress[
     totp_enabled: user.totp_enabled,
     backup_code_enabled: user.backup_code_enabled,
     two_factor_enabled: user.two_factor_enabled,
+    // As on an instance with organization creation enabled. Without these clerk-js
+    // reads the user as unable to create one, and <OrganizationList> hides its
+    // "Create organization" action. The FAPI user embed is built from this too.
+    create_organization_enabled: true,
+    create_organizations_limit: null,
     banned: user.banned,
     locked: user.locked,
     external_id: user.external_id,

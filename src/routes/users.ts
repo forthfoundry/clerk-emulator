@@ -23,8 +23,24 @@ export function userRoutes({ app, store, webhooks, tokenMap }: RouteContext): vo
     const query = c.req.query("query");
     const orderBy = c.req.query("order_by") ?? "-created_at";
     const emailFilter = c.req.queries("email_address");
+    const userIdFilter = c.req.queries("user_id");
+    const orgIdFilter = c.req.queries("organization_id");
 
     let users = cs.users.all();
+
+    // `getUserList({ userId: [...] })` asks for exactly those users. Ignoring the
+    // filter answers the newest users instead, so a caller checking that some ids
+    // exist would be told about whichever users were created last.
+    if (userIdFilter && userIdFilter.length > 0) {
+      const ids = new Set(userIdFilter);
+      users = users.filter((u) => ids.has(u.clerk_id));
+    }
+
+    // `organizationId: [...]` keeps users holding a membership of any of them.
+    if (orgIdFilter && orgIdFilter.length > 0) {
+      const orgIds = new Set(orgIdFilter);
+      users = users.filter((u) => cs.memberships.findBy("user_id", u.clerk_id).some((m) => orgIds.has(m.org_id)));
+    }
 
     if (query) {
       const q = query.toLowerCase();

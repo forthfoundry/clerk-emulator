@@ -13,7 +13,7 @@ import {
   renderUserButton,
 } from "../framework/index.js";
 import type { ClerkUser } from "../entities.js";
-import { userDisplayName } from "../helpers.js";
+import { encodeV2OrgPermissions, userDisplayName } from "../helpers.js";
 import { clerkError, type PrimaryOrgClaims } from "../route-helpers.js";
 import { getClerkStore } from "../store.js";
 
@@ -76,13 +76,16 @@ export async function createSessionToken(
   if (version === 2) {
     claims.v = 2;
     if (orgClaims.orgId) {
-      // v2 nests org claims under `o`; `rol` drops the "org:" prefix and `per`
-      // is a comma-separated permission list.
+      // v2 nests org claims under `o`; `rol` drops the "org:" prefix. A flat
+      // permission list in `o.per` parses to no permissions at all: the SDKs
+      // build them from `fea` with `o.per` and `o.fpm` (encodeV2OrgPermissions).
+      const { fea, per, fpm } = encodeV2OrgPermissions(orgClaims.orgPermissions ?? []);
+      if (fea) claims.fea = fea;
       claims.o = {
         id: orgClaims.orgId,
         slg: orgClaims.orgSlug,
         rol: (orgClaims.orgRole ?? "org:member").replace(/^org:/, ""),
-        per: (orgClaims.orgPermissions ?? []).join(","),
+        ...(per ? { per, fpm } : {}),
       };
     }
   } else if (orgClaims.orgId) {
