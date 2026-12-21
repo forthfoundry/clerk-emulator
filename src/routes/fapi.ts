@@ -533,4 +533,12 @@ export function fapiRoutes({ app, store, webhooks, baseUrl }: RouteContext): voi
 
     return respond(c, resolved, { data, total_count: data.length });
   });
+
+  // clerk-js's organization switcher loads these beside the memberships. The
+  // emulator has no invitations to the user, domain suggestions or membership
+  // requests to report, so each is an empty list rather than a 404.
+  const emptyList = (c: Context<AppEnv>) => respond(c, resolveClient(c, store), { data: [], total_count: 0 });
+  app.get("/v1/me/organization_invitations", emptyList);
+  app.get("/v1/me/organization_suggestions", emptyList);
+  app.get("/v1/organizations/:orgId/membership_requests", emptyList);
 }

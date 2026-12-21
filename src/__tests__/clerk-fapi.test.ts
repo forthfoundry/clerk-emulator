@@ -348,4 +348,20 @@ describe("Clerk plugin - FAPI (Frontend API)", () => {
       expect(response.data[0].organization.slug).toBe("acme");
     });
   });
+
+  describe("organization switcher lists", () => {
+    for (const path of [
+      "/v1/me/organization_invitations",
+      "/v1/me/organization_suggestions",
+      "/v1/organizations/org_any/membership_requests",
+    ]) {
+      it(`GET ${path} answers an empty list`, async () => {
+        const res = await fetch(`${emulator.url}${path}?_clerk_session_id=sess_any`);
+        expect(res.status).toBe(200);
+        const body = (await res.json()) as { response: { data: unknown[]; total_count: number }; client: unknown };
+        expect(body.response).toEqual({ data: [], total_count: 0 });
+        expect(body.client).toBeDefined();
+      });
+    }
+  });
 });
