@@ -12,6 +12,7 @@ import type { ClerkClient, ClerkSession, ClerkUser } from "../entities.js";
 import {
   activeSessionsForClient,
   createClient,
+  getEmulatorConfig,
   resolveClient,
   resolveFlowClient,
   touchClient,
@@ -221,7 +222,7 @@ export function fapiRoutes({ app, store, webhooks, baseUrl }: RouteContext): voi
 
   // Environment (clerk-js sends GET or POST depending on version)
   const environmentHandler = async (c: Context<AppEnv>) =>
-    respond(c, resolveClient(c, store), buildEnvironmentJson(baseUrl));
+    respond(c, resolveClient(c, store), buildEnvironmentJson(baseUrl, getEmulatorConfig(store)));
   app.get("/v1/environment", environmentHandler);
   app.post("/v1/environment", environmentHandler);
 

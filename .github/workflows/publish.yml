@@ -1,16 +1,13 @@
 name: Publish
 
-# Publishes this fork to GitHub Packages as @forthfoundry/clerk-emulator.
+# Publishes this fork as the container image ghcr.io/forthfoundry/clerk-emulator, tagged with its
+# version, for the services that run it in their local compose stacks (forthfoundry/described and
+# forthfoundry/unpack). Nothing else is published: not upstream's npm package, and no longer the
+# @forthfoundry/clerk-emulator package on GitHub Packages, which the image replaced.
 #
-# Upstream (pjsny/clerk-emulator) publishes `clerk-emulator` to npm when a v* tag is pushed. That name
-# is upstream's: npm refuses a publish of it from here. So this fork publishes under the org's scope
-# instead, the way forthfoundry's other packages are released: merging a new version to main publishes
-# it. Versions still come from changesets, as upstream's do (release.yml opens the "Version Packages"
+# Merging a new version to main publishes it, the way forthfoundry's other packages are released.
+# Versions still come from changesets, as upstream's do (release.yml opens the "Version Packages"
 # pull request); merging that pull request is what publishes.
-#
-# The scoped name, the registry and the repository are set here, at publish time, rather than in
-# package.json. package.json stays as upstream has it, so pulling upstream's changes into the fork
-# doesn't conflict on every upstream release (its version bump sits next to the name).
 on:
   push:
     branches: [main]
@@ -22,10 +19,10 @@ concurrency:
 
 permissions:
   contents: write # tag the published commit and create its GitHub Release
-  packages: write # publish to GitHub Packages
+  packages: write # push the image to GHCR
 
 env:
-  PACKAGE: "@forthfoundry/clerk-emulator"
+  IMAGE: ghcr.io/forthfoundry/clerk-emulator
 
 jobs:
   publish:
@@ -35,19 +32,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: docker/login-action@v3
         with:
-          node-version: 22
-          cache: npm
-          # Maps @forthfoundry to GitHub Packages in a user-level .npmrc that reads NODE_AUTH_TOKEN.
-          # Only the steps below that set NODE_AUTH_TOKEN can authenticate with it.
-          registry-url: https://npm.pkg.github.com
-          scope: "@forthfoundry"
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Is there a new version to publish?
         id: version
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           version="$(node -p "require('./package.json').version")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -61,23 +53,25 @@ jobs:
             exit 0
           fi
 
-          # `npm view` prints the version when it is published, and fails with E404 when it (or the
-          # whole package) isn't. Any other failure stops the run rather than guessing.
-          if found="$(npm view "$PACKAGE@$version" version 2>"$RUNNER_TEMP/npm-view.err")"; then
-            :
-          elif grep -q E404 "$RUNNER_TEMP/npm-view.err"; then
-            found=""
+          # A version's tag is pushed once and never moved, so the services pinning it all run the
+          # same image. The registry answers "not found" or, before the first push of all, "denied"
+          # for a tag it doesn't hold; anything else stops the run rather than guessing.
+          if docker buildx imagetools inspect "$IMAGE:$version" >/dev/null 2>"$RUNNER_TEMP/inspect.err"; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing published: $IMAGE:$version is already on GHCR." >> "$GITHUB_STEP_SUMMARY"
+          elif grep -qiE 'not found|manifest unknown|name unknown|denied' "$RUNNER_TEMP/inspect.err"; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
           else
-            cat "$RUNNER_TEMP/npm-view.err" >&2
-            echo "::error::Could not ask GitHub Packages whether $PACKAGE@$version is published"
+            cat "$RUNNER_TEMP/inspect.err" >&2
+            echo "::error::Could not ask GHCR whether $IMAGE:$version is published"
             exit 1
           fi
-          if [ "$found" = "$version" ]; then
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "Nothing published: $PACKAGE@$version is already on GitHub Packages." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          fi
+
+      - if: steps.version.outputs.publish == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
 
       - if: steps.version.outputs.publish == 'true'
         run: npm ci
@@ -85,31 +79,40 @@ jobs:
       - if: steps.version.outputs.publish == 'true'
         run: npm run type-check
 
-      # Built here, without the token, and published below with --ignore-scripts, so nothing the
-      # build runs ever sees a token that can write packages (upstream's prepublishOnly would rebuild
-      # inside `npm publish`).
       - if: steps.version.outputs.publish == 'true'
         run: npm run build
 
       - if: steps.version.outputs.publish == 'true'
         run: npm test
 
-      - name: Publish to GitHub Packages
+      # Both architectures, so the image runs natively on Apple silicon as well as on Linux hosts.
+      - if: steps.version.outputs.publish == 'true'
+        uses: docker/setup-qemu-action@v3
+
+      - if: steps.version.outputs.publish == 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push the image
         if: steps.version.outputs.publish == 'true'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          npm pkg set \
-            name="$PACKAGE" \
-            publishConfig.registry=https://npm.pkg.github.com \
-            repository.url="git+https://github.com/$GITHUB_REPOSITORY.git" \
-            homepage="https://github.com/$GITHUB_REPOSITORY#readme" \
-            bugs="https://github.com/$GITHUB_REPOSITORY/issues"
-          npm publish --ignore-scripts
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
+            ${{ env.IMAGE }}:latest
+          # `source` links the package to this repository, so it takes the repository's access.
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=Local, offline emulator for Clerk's Backend and Frontend APIs
+            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
 
       - name: Tag and create the GitHub Release
         # The tag is made by the release, on the commit just published. If this step fails the
-        # package is published all the same, and a re-run publishes nothing: create the release by
+        # image is published all the same, and a re-run publishes nothing: create the release by
         # hand (`gh release create v<version> --target <commit>`).
         if: steps.version.outputs.publish == 'true'
         env:
