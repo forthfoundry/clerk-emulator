@@ -1,13 +1,6 @@
 import type { RouteContext, Store, Context, AppEnv } from "../framework/index.js";
-import { generateClerkId, nowUnix, defaultOrganizationPermissions } from "../helpers.js";
-import {
-  clerkError,
-  userResponse,
-  resolvePrimaryOrgClaims,
-  clerkApiTokenVersion,
-  organizationResponse,
-  membershipResponse,
-} from "../route-helpers.js";
+import { generateClerkId, nowUnix } from "../helpers.js";
+import { clerkError, userResponse, resolvePrimaryOrgClaims, clerkApiTokenVersion, organizationResponse } from "../route-helpers.js";
 import { getClerkStore } from "../store.js";
 import { createSessionToken } from "./oauth.js";
 import { buildEnvironmentJson } from "./fapi-environment.js";
@@ -24,6 +17,8 @@ import {
   writeClientCredentials,
   type ResolvedClient,
 } from "./fapi-client.js";
+import { defaultOrganizationPermissions } from "../helpers.js";
+import { membershipResponse } from "../route-helpers.js";
 
 // clerk-js posts FAPI bodies as application/x-www-form-urlencoded (with a JSON fallback).
 async function readFapiBody(c: Context<AppEnv>): Promise<Record<string, string>> {
