@@ -50,7 +50,10 @@ export function organizationRoutes({ app, store, webhooks, tokenMap }: RouteCont
     return c.json(organizationResponse(org));
   });
 
-  app.post("/v1/organizations", async (c) => {
+  app.post("/v1/organizations", async (c, next) => {
+    // clerk-js's `createOrganization()` uses the same path from the browser,
+    // with no secret key; the Frontend API answers it (fapi.ts).
+    if (!c.req.header("Authorization") || c.req.query("_is_native")) return next();
     const auth = requireSecretKey(c, tokenMap);
     if (isAuthResponse(auth)) return auth;
 

@@ -18,6 +18,8 @@ import {
   writeClientCredentials,
   type ResolvedClient,
 } from "./fapi-client.js";
+import { defaultOrganizationPermissions } from "../helpers.js";
+import { membershipResponse } from "../route-helpers.js";
 
 // clerk-js posts FAPI bodies as application/x-www-form-urlencoded (with a JSON fallback).
 async function readFapiBody(c: Context<AppEnv>): Promise<Record<string, string>> {
@@ -231,6 +233,68 @@ export function fapiRoutes({ app, store, webhooks, baseUrl }: RouteContext): voi
   };
   app.get("/v1/client", clientHandler);
   app.post("/v1/client", clientHandler);
+
+  // clerk-js's `createOrganization({ name, slug })`. As in Clerk, on a session of
+  // the requesting browser's own client, and the creator becomes its admin.
+  app.post("/v1/organizations", async (c) => {
+    const resolved = resolveClient(c, store);
+    const session = cs.sessions.findOneBy("clerk_id", c.req.query("_clerk_session_id") ?? "");
+    if (!session || session.status !== "active" || session.client_id !== resolved.client.client_id) {
+      return clerkError(c, 401, "authentication_invalid", "Unauthorized request");
+    }
+    const user = cs.users.findOneBy("clerk_id", session.user_id);
+    if (!user) return clerkError(c, 401, "authentication_invalid", "Unauthorized request");
+
+    const body = await readFapiBody(c);
+    const name = (body.name ?? "").trim();
+    if (!name) return clerkError(c, 422, "form_param_missing", "Enter a name.", undefined, { param_name: "name" });
+    const slug =
+      body.slug ||
+      name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+    if (cs.organizations.findOneBy("slug", slug)) {
+      return clerkError(c, 422, "form_identifier_exists", "This slug is taken. Please try another.", undefined, {
+        param_name: "slug",
+      });
+    }
+
+    const now = nowUnix();
+    const org = cs.organizations.insert({
+      clerk_id: generateClerkId("org_"),
+      name,
+      slug,
+      image_url: null,
+      has_logo: false,
+      members_count: 1,
+      pending_invitations_count: 0,
+      public_metadata: {},
+      private_metadata: {},
+      max_allowed_memberships: null,
+      admin_delete_enabled: true,
+      created_at_unix: now,
+      updated_at_unix: now,
+    });
+    const membership = cs.memberships.insert({
+      membership_id: generateClerkId("orgmem_"),
+      org_id: org.clerk_id,
+      user_id: user.clerk_id,
+      role: "org:admin",
+      permissions: defaultOrganizationPermissions("org:admin"),
+      public_metadata: {},
+      private_metadata: {},
+      created_at_unix: now,
+      updated_at_unix: now,
+    });
+    dispatchClerkEvent(webhooks, "organization.created", organizationResponse(org));
+    dispatchClerkEvent(
+      webhooks,
+      "org_membership.created",
+      membershipResponse(membership, org, user, cs.emailAddresses.findBy("user_id", user.clerk_id)),
+    );
+    return respond(c, resolved, fapiOrganizationJson(org));
+  });
 
   // Sign-in: create
   app.post("/v1/client/sign_ins", async (c) => {
