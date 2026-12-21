@@ -307,6 +307,11 @@ export function fapiRoutes({ app, store, webhooks, baseUrl }: RouteContext): voi
   app.post("/v1/client/sign_ins/:signInId/attempt_second_factor", async (c) => {
     const signIn = getSignIns(store).get(c.req.param("signInId"));
     if (!signIn) return clerkError(c, 404, "RESOURCE_NOT_FOUND", "Sign-in not found");
+    // Only a sign-in whose first factor is verified may take a second; otherwise
+    // the fixed TOTP code alone would sign anyone in, which Clerk refuses.
+    if (signIn.status !== "needs_second_factor") {
+      return clerkError(c, 422, "VERIFICATION_STRATEGY_NOT_VALID", "Sign-in is not awaiting a second factor");
+    }
     const resolved = resolveFlowClient(c, store, signIn.client);
 
     const body = await readFapiBody(c);

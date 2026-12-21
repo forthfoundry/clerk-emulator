@@ -234,6 +234,46 @@ describe("Clerk plugin - FAPI (Frontend API)", () => {
       });
       expect(res.status).toBe(422);
     });
+
+    it("refuses a second factor before the first is verified", async () => {
+      const createRes = await form(`${emulator.url}/v1/client/sign_ins`, { identifier: "mfa@example.com" });
+      const { response: signIn } = (await createRes.json()) as { response: any };
+      expect(signIn.status).toBe("needs_first_factor");
+
+      const res = await form(`${emulator.url}/v1/client/sign_ins/${signIn.id}/attempt_second_factor`, {
+        strategy: "totp",
+        code: "424242",
+      });
+      expect(res.status).toBe(422);
+
+      // The sign-in is unchanged: still waiting on its first factor, with no session.
+      const passwordRes = await form(`${emulator.url}/v1/client/sign_ins/${signIn.id}/attempt_first_factor`, {
+        strategy: "password",
+        password: "mfa12345",
+      });
+      const { response: afterFirst } = (await passwordRes.json()) as { response: any };
+      expect(afterFirst.status).toBe("needs_second_factor");
+      expect(afterFirst.created_session_id).toBeNull();
+    });
+
+    it("refuses a second factor once the sign-in is complete", async () => {
+      const createRes = await form(`${emulator.url}/v1/client/sign_ins`, {
+        identifier: "mfa@example.com",
+        password: "mfa12345",
+      });
+      const { response: signIn } = (await createRes.json()) as { response: any };
+      const first = await form(`${emulator.url}/v1/client/sign_ins/${signIn.id}/attempt_second_factor`, {
+        strategy: "totp",
+        code: "424242",
+      });
+      expect(first.ok).toBe(true);
+
+      const again = await form(`${emulator.url}/v1/client/sign_ins/${signIn.id}/attempt_second_factor`, {
+        strategy: "totp",
+        code: "424242",
+      });
+      expect(again.status).toBe(422);
+    });
   });
 
   describe("sign-up", () => {
