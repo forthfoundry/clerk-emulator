@@ -66,7 +66,10 @@ describe("Clerk API version negotiation (session token v1 vs v2)", () => {
       expect(o.slg).toBe("acme");
       expect(typeof o.rol).toBe("string");
       expect(o.rol).not.toMatch(/^org:/); // v2 strips the "org:" prefix
-      expect(typeof o.per).toBe("string"); // comma-separated, not an array
+      // Alice holds only system permissions, which session tokens leave out.
+      expect(o.per).toBeUndefined();
+      expect(o.fpm).toBeUndefined();
+      expect(claims.fea).toBeUndefined();
 
       // Standard claims are preserved across versions.
       expect(claims.sub).toBe(aliceId);

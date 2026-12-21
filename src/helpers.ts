@@ -26,6 +26,35 @@ export function defaultOrganizationPermissions(role: string): string[] {
   return ["org:sys_memberships:read"];
 }
 
+// A v2 session token's org permissions, encoded as Clerk encodes them and as
+// @clerk/shared's jwtPayloadParser (behind @clerk/backend's `auth().has()`)
+// reads them:
+// - `fea` lists each org feature as `o:<feature>`;
+// - `o.per` lists the distinct permission names;
+// - `o.fpm` holds one decimal bitmask per feature, in `fea` order, with bit i
+//   (least significant first) set when that feature holds `per[i]`.
+// System permissions (`org:sys_*`) are left out, as Clerk leaves them out of
+// session tokens. Empty strings mean there is nothing to encode.
+export function encodeV2OrgPermissions(permissions: string[]): { fea: string; per: string; fpm: string } {
+  const features: string[] = [];
+  const names: string[] = [];
+  const granted = new Map<string, Set<string>>();
+  for (const permission of permissions) {
+    const [scope, feature, name] = permission.split(":");
+    if (scope !== "org" || !feature || !name || feature.startsWith("sys_")) continue;
+    if (!granted.has(feature)) {
+      granted.set(feature, new Set());
+      features.push(feature);
+    }
+    granted.get(feature)!.add(name);
+    if (!names.includes(name)) names.push(name);
+  }
+  const fpm = features.map((feature) =>
+    names.reduce((mask, name, i) => (granted.get(feature)!.has(name) ? mask | (1n << BigInt(i)) : mask), 0n).toString(),
+  );
+  return { fea: features.map((f) => `o:${f}`).join(","), per: names.join(","), fpm: fpm.join(",") };
+}
+
 export function createDefaultUser(): Omit<ClerkUser, "id" | "created_at" | "updated_at"> {
   const now = nowUnix();
   return {
