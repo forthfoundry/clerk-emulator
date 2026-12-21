@@ -19,13 +19,31 @@ A local, offline emulator for [Clerk](https://clerk.com)'s Backend API (BAPI) an
 npm install --save-dev clerk-emulator
 ```
 
-This fork, [forthfoundry/clerk-emulator](https://github.com/forthfoundry/clerk-emulator), is published to GitHub Packages as `@forthfoundry/clerk-emulator`. Map the scope in your `.npmrc` (`@forthfoundry:registry=https://npm.pkg.github.com`), with a token that can read packages, then:
+### Run it with Docker
+
+This fork, [forthfoundry/clerk-emulator](https://github.com/forthfoundry/clerk-emulator), is published only as a container image, `ghcr.io/forthfoundry/clerk-emulator`, tagged with each version (`latest` follows the newest). It carries its dependencies, the clerk-js and `@clerk/ui` bundles it serves included, so it runs with no network:
 
 ```bash
-npm install --save-dev @forthfoundry/clerk-emulator
+docker run --rm -p 4000:4000 ghcr.io/forthfoundry/clerk-emulator:1.2.0
 ```
 
-Its command is still `clerk-emulator`; import it from `@forthfoundry/clerk-emulator` where the examples below say `clerk-emulator`.
+Arguments go to the CLI, and the environment variables below configure it. To keep state across restarts, mount a volume at `/data` and pass `--persist /data/clerk.json`. In a compose file:
+
+```yaml
+services:
+  clerk:
+    image: ghcr.io/forthfoundry/clerk-emulator:1.2.0
+    command: ["--persist", "/data/clerk.json"]
+    ports:
+      - "4000:4000"
+    volumes:
+      - clerk-data:/data
+
+volumes:
+  clerk-data:
+```
+
+`publish.yml` builds and pushes it, for `linux/amd64` and `linux/arm64`, when a new version reaches `main`. The rest of this README is upstream's, for its npm package.
 
 ## Quick start
 
