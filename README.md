@@ -72,11 +72,11 @@ const res = await app.request("/v1/users", { headers: { Authorization: "Bearer s
 
 `app` is a [Hono](https://hono.dev) app — call `app.request(...)` in-memory, or `serve({ fetch: app.fetch, port })` (`@hono/node-server`) to bind a port.
 
-Point the frontend (clerk-js) at it: set a **relative** `proxyUrl` so clerk-js sends Frontend API calls to a path your dev server forwards to the emulator (clerk-js forces `https` on _absolute_ proxy URLs, so it must be relative). Pin `clerkJSVersion` to skip the floating `@<major>` CDN redirect.
+Point the frontend (clerk-js) at it: set a **relative** `proxyUrl` so clerk-js sends Frontend API calls to a path your dev server forwards to the emulator (clerk-js forces `https` on _absolute_ proxy URLs, so it must be relative). The emulator serves the clerk-js bundle at that path too. It ships `@clerk/clerk-js` 6.39.0 and `@clerk/ui` 1.40.0 and serves them with no network for any version they satisfy, which includes clerk-js 6's default `@6`. Pin another `clerkJSVersion` and the emulator fetches that version from jsDelivr.
 
 ```tsx
 // React entry
-<ClerkProvider publishableKey="pk_test_..." proxyUrl="/__clerk" clerkJSVersion="6.17.0">
+<ClerkProvider publishableKey="pk_test_..." proxyUrl="/__clerk">
 ```
 
 ```ts
