@@ -37,6 +37,22 @@ export function redeemSignInToken(store: Store, ticket: string): string | null {
   return entry.userId;
 }
 
+/** Mints a one-time ticket for `userId`, redeemed by FAPI's sign-in create with `strategy=ticket`. */
+export function mintSignInToken(store: Store, userId: string, expiresInSeconds = THIRTY_DAYS): { token: string; entry: SignInToken } {
+  const now = nowUnix();
+  const token = generateClerkId("") + generateClerkId("");
+  const entry: SignInToken = {
+    id: generateClerkId("sit_"),
+    userId,
+    status: "pending",
+    expiresAt: now + expiresInSeconds,
+    createdAt: now,
+    updatedAt: now,
+  };
+  signInTokens(store).set(token, entry);
+  return { token, entry };
+}
+
 export function signInTokenRoutes({ app, store, baseUrl, tokenMap }: RouteContext): void {
   const cs = getClerkStore(store);
 
@@ -59,18 +75,8 @@ export function signInTokenRoutes({ app, store, baseUrl, tokenMap }: RouteContex
     const userId = typeof body.user_id === "string" ? body.user_id : "";
     if (!cs.users.findOneBy("clerk_id", userId)) return clerkError(c, 404, "RESOURCE_NOT_FOUND", "User not found");
 
-    const now = nowUnix();
     const expiresIn = Number(body.expires_in_seconds) > 0 ? Number(body.expires_in_seconds) : THIRTY_DAYS;
-    const token = generateClerkId("") + generateClerkId("");
-    const entry: SignInToken = {
-      id: generateClerkId("sit_"),
-      userId,
-      status: "pending",
-      expiresAt: now + expiresIn,
-      createdAt: now,
-      updatedAt: now,
-    };
-    signInTokens(store).set(token, entry);
+    const { token, entry } = mintSignInToken(store, userId, expiresIn);
     return c.json(signInTokenJson(token, entry));
   });
 }
