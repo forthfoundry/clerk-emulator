@@ -1,6 +1,11 @@
+import type { ClerkEmulatorConfig } from "./fapi-client.js";
+
 // Static FAPI environment config returned by GET/POST /v1/environment.
 // clerk-js reads this on Clerk.load() to learn auth methods, display, and org settings.
-export function buildEnvironmentJson(baseUrl: string): Record<string, unknown> {
+export function buildEnvironmentJson(
+  baseUrl: string,
+  config: Pick<ClerkEmulatorConfig, "signInUrl" | "signUpUrl"> = {},
+): Record<string, unknown> {
   return {
     api_keys_settings: { user_api_keys_enabled: false, orgs_api_keys_enabled: false },
     auth_config: {
@@ -37,8 +42,10 @@ export function buildEnvironmentJson(baseUrl: string): Record<string, unknown> {
       logo_image_url: "",
       favicon_image_url: "",
       preferred_sign_in_strategy: "password",
-      sign_in_url: "/sign-in",
-      sign_up_url: "/sign-up",
+      // Forthfoundry fork: the emulator's own pages, standing in for Clerk's hosted Account
+      // Portal (account-portal.ts), unless configured otherwise.
+      sign_in_url: config.signInUrl ?? `${baseUrl}/sign-in`,
+      sign_up_url: config.signUpUrl ?? `${baseUrl}/sign-up`,
       support_email: "",
       theme: {},
       user_profile_url: "/user",

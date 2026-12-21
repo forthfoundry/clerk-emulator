@@ -40,7 +40,7 @@ interface LocalPackage {
 // `@clerk/clerk-js` exports no `./package.json`, so resolve its entry and walk
 // up to the directory holding its own package.json. Null when the package
 // isn't installed (the proxy then answers every version).
-function findLocalPackage(name: string): LocalPackage | null {
+export function findLocalPackage(name: string): LocalPackage | null {
   try {
     let dir = dirname(createRequire(import.meta.url).resolve(name));
     for (;;) {

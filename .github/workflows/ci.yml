@@ -40,7 +40,7 @@ jobs:
 
   image:
     # The image publish.yml pushes: built here for every change and run on a network with no way
-    # out, then checked to serve its Backend API and the clerk-js bundle it carries and to keep its
+    # out, then checked to serve its Backend API, the clerk-js bundle it carries and its sign-in page, and to keep its
     # store, so a broken Dockerfile fails the pull request rather than the publish.
     name: Container image
     runs-on: ubuntu-latest
@@ -62,6 +62,7 @@ jobs:
           get /v1/jwks
           clerk_js=$(node -p "require('./package.json').dependencies['@clerk/clerk-js']")
           get "/npm/@clerk/clerk-js@$clerk_js/dist/clerk.browser.js"
+          get /sign-in
           # The store is saved every two seconds.
           sleep 3
           docker exec emulator test -s /data/clerk.json

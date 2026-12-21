@@ -31,6 +31,13 @@ export const DEFAULT_PUBLISHABLE_KEY = "pk_test_ZW11bGF0ZS5leGFtcGxlLmNvbSQ";
 
 export interface ClerkEmulatorConfig {
   publishableKey: string;
+  /**
+   * Where clerk-js sends a visitor to sign in or up when the app names no page of its own
+   * (`display_config.sign_in_url` and `sign_up_url`). Unset, the emulator's own pages
+   * (`account-portal.ts`), as Clerk sends them to its hosted Account Portal.
+   */
+  signInUrl?: string;
+  signUpUrl?: string;
 }
 
 const CONFIG_KEY = "clerk.config";

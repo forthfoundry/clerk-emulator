@@ -20,6 +20,7 @@ import { testingTokenRoutes } from "./routes/testing-tokens.js";
 import { fapiRoutes } from "./routes/fapi.js";
 import { handshakeRoutes } from "./routes/handshake.js";
 import { clerkJsProxyRoutes } from "./routes/clerk-js-proxy.js";
+import { accountPortalRoutes } from "./routes/account-portal.js";
 import { signInTokenRoutes } from "./routes/sign-in-tokens.js";
 import { getClerkStore } from "./store.js";
 
@@ -282,6 +283,7 @@ export const clerkPlugin: ServicePlugin = {
     fapiRoutes(ctx);
     handshakeRoutes(ctx);
     clerkJsProxyRoutes(ctx);
+    accountPortalRoutes(ctx);
   },
   seed(store: Store, baseUrl: string): void {
     seedDefaults(store, baseUrl);

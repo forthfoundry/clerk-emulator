@@ -24,7 +24,7 @@ npm install --save-dev clerk-emulator
 This fork, [forthfoundry/clerk-emulator](https://github.com/forthfoundry/clerk-emulator), is published only as a container image, `ghcr.io/forthfoundry/clerk-emulator`, tagged with each version (`latest` follows the newest). It carries its dependencies, the clerk-js and `@clerk/ui` bundles it serves included, so it runs with no network:
 
 ```bash
-docker run --rm -p 4000:4000 ghcr.io/forthfoundry/clerk-emulator:1.2.0
+docker run --rm -p 4000:4000 ghcr.io/forthfoundry/clerk-emulator:1.3.0
 ```
 
 Arguments go to the CLI, and the environment variables below configure it. To keep state across restarts, mount a volume at `/data` and pass `--persist /data/clerk.json`. In a compose file:
@@ -32,7 +32,7 @@ Arguments go to the CLI, and the environment variables below configure it. To ke
 ```yaml
 services:
   clerk:
-    image: ghcr.io/forthfoundry/clerk-emulator:1.2.0
+    image: ghcr.io/forthfoundry/clerk-emulator:1.3.0
     command: ["--persist", "/data/clerk.json"]
     ports:
       - "4000:4000"
@@ -55,7 +55,7 @@ npx clerk-emulator
 # Secret key:   sk_test_emulate
 ```
 
-Configure via env: `PORT`, `HOST`, `CLERK_SECRET_KEY`, `CLERK_MACHINE_KEY`, `CLERK_PUBLISHABLE_KEY`. Add `--persist <file>` (or `CLERK_PERSIST`) to keep state across restarts, and `--seed <file>` (or `CLERK_SEED`) to seed from a JSON [`ClerkSeedConfig`](./src/index.ts) instead of the default fixtures:
+Configure via env: `PORT`, `HOST`, `CLERK_SECRET_KEY`, `CLERK_MACHINE_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_SIGN_IN_URL`, `CLERK_SIGN_UP_URL`. Add `--persist <file>` (or `CLERK_PERSIST`) to keep state across restarts, and `--seed <file>` (or `CLERK_SEED`) to seed from a JSON [`ClerkSeedConfig`](./src/index.ts) instead of the default fixtures:
 
 ```json
 {
@@ -116,12 +116,16 @@ server: {
 
 Vanilla clerk-js is the same idea: `new Clerk(pk, { proxyUrl: "/__clerk" })`. See [`e2e/`](./e2e) for complete React, `@clerk/clerk-react`, and vanilla setups.
 
+### Sign-in and sign-up pages
+
+The emulator serves its own `/sign-in` and `/sign-up`, clerk-js's `<SignIn>` and `<SignUp>` on its own origin, in place of Clerk's hosted Account Portal, and its environment names them as the instance's sign-in and sign-up URLs (`http://localhost:4000/sign-in` by default). So an app that sets no sign-in URL of its own works as it does against Clerk: `<SignInButton>` and `redirectToSignIn()` send the visitor there, and they come back to `redirect_url` signed in. clerk-js carries the dev browser token across in the URL, as it does for a Clerk development instance. Set `CLERK_SIGN_IN_URL` and `CLERK_SIGN_UP_URL` to name other pages (an app's own `/sign-in`, or the emulator's at another address); an app's own `signInUrl` option wins over either.
+
 ### Next.js (`@clerk/nextjs`)
 
 `clerkMiddleware` and `auth()` work against the emulator, including the handshake the middleware uses to refresh missing or stale cookies. Two differences from the client-only setup:
 
 - The proxy URL must be **absolute**: the server resolves a relative one against `window`. As clerk-js upgrades absolute proxy URLs to `https`, run the dev server over https (`next dev --experimental-https`).
-- Point the server SDK at the emulator and set your own sign-in page, since the default is Clerk's hosted one.
+- Point the server SDK at the emulator. Sign-in goes to the emulator's own pages unless you set your own, as below.
 
 ```bash
 # .env.local
@@ -153,6 +157,7 @@ Each browser or app install gets its own client, as with real Clerk, so two brow
 | M2M tokens | create, verify, revoke |
 | OAuth 2.0 / OIDC | authorize, token, userinfo, JWKS |
 | Frontend API (FAPI) | sign-in (email or username), MFA (TOTP), sign-up, per-browser and native clients |
+| Account Portal | `/sign-in` and `/sign-up` pages (clerk-js's `<SignIn>` and `<SignUp>`) |
 | Handshake | `GET /v1/client/handshake` (nonce and token formats), `GET /v1/clients/handshake_payload` |
 | Webhooks | Clerk-shaped resource events, Svix-signed for `whsec_` secrets |
 | Testing tokens | `@clerk/testing` compatible — `POST /v1/testing_tokens`, `__clerk_testing_token` |

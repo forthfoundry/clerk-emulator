@@ -2,7 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { serve } from "@hono/node-server";
 import { createServer, filePersistence } from "./framework/index.js";
-import { DEFAULT_PUBLISHABLE_KEY, clerkPlugin, seedFromConfig, setEmulatorConfig, type ClerkSeedConfig } from "./index.js";
+import { DEFAULT_PUBLISHABLE_KEY, clerkPlugin, getEmulatorConfig, seedFromConfig, setEmulatorConfig, type ClerkSeedConfig } from "./index.js";
 
 const port = Number(process.env.PORT ?? 4000);
 const host = process.env.HOST ?? "0.0.0.0";
@@ -85,7 +85,13 @@ if (!restored) {
   }
 }
 
-setEmulatorConfig(store, { publishableKey });
+// CLERK_SIGN_IN_URL / CLERK_SIGN_UP_URL: where clerk-js sends a visitor to sign in or up when the
+// app names no page of its own. Unset, the emulator's own pages (src/routes/account-portal.ts).
+setEmulatorConfig(store, {
+  publishableKey,
+  signInUrl: process.env.CLERK_SIGN_IN_URL || undefined,
+  signUpUrl: process.env.CLERK_SIGN_UP_URL || undefined,
+});
 
 if (webhookUrl) {
   webhooks.register({
@@ -115,6 +121,7 @@ serve({ fetch: app.fetch, port, hostname: host }, () => {
       `  Secret key:   ${secretKey}`,
       `  Machine key:  ${machineKey}`,
       `  Publishable:  ${publishableKey}`,
+      `  Sign in at:   ${getEmulatorConfig(store).signInUrl ?? `${baseUrl}/sign-in`}`,
       ...(seedPath ? [`  Seeded from:  ${seedPath}`] : []),
       ...(persistPath ? [`  Persisting:   ${persistPath}`] : []),
       ...(webhookUrl ? [`  Webhooks to:  ${webhookUrl}`] : []),
