@@ -1,6 +1,6 @@
 import type { RouteContext, Store, Context, AppEnv } from "../framework/index.js";
 import { generateClerkId, nowUnix } from "../helpers.js";
-import { clerkError, userResponse, resolvePrimaryOrgClaims, clerkApiTokenVersion } from "../route-helpers.js";
+import { clerkError, userResponse, resolvePrimaryOrgClaims, clerkApiTokenVersion, parsePagination } from "../route-helpers.js";
 import { getClerkStore } from "../store.js";
 import { createSessionToken } from "./oauth.js";
 import { buildEnvironmentJson } from "./fapi-environment.js";
@@ -510,6 +510,42 @@ export function fapiRoutes({ app, store, webhooks, baseUrl }: RouteContext): voi
   app.delete("/v1/client/sessions/:sessionId", endSessionHandler);
   app.post("/v1/client/sessions/:sessionId/end", endSessionHandler);
   app.post("/v1/client/sessions/:sessionId/remove", endSessionHandler);
+
+  // clerk-js's `organization.getMemberships({ role })`. As in Clerk, only for a
+  // member, on a session of the requesting browser's own client.
+  app.get("/v1/organizations/:orgId/memberships", async (c) => {
+    const resolved = resolveClient(c, store);
+    const session = cs.sessions.findOneBy("clerk_id", c.req.query("_clerk_session_id") ?? "");
+    if (!session || session.status !== "active" || session.client_id !== resolved.client.client_id) {
+      return clerkError(c, 401, "authentication_invalid", "Unauthorized request");
+    }
+    const org = cs.organizations.findOneBy("clerk_id", c.req.param("orgId"));
+    const memberships = org ? cs.memberships.findBy("org_id", org.clerk_id) : [];
+    if (!org || !memberships.some((m) => m.user_id === session.user_id)) {
+      return clerkError(c, 404, "resource_not_found", "Organization not found");
+    }
+    // clerk-js sends `role[]`; other callers may send `role`.
+    const roles = [...(c.req.queries("role[]") ?? []), ...(c.req.queries("role") ?? [])];
+    const matching = memberships.filter((m) => roles.length === 0 || roles.includes(m.role));
+    const { limit, offset } = parsePagination(c);
+    const data = matching.slice(offset, offset + limit).map((m) => {
+      const user = cs.users.findOneBy("clerk_id", m.user_id);
+      const emails = user ? cs.emailAddresses.findBy("user_id", user.clerk_id) : [];
+      const primary = emails.find((e) => e.is_primary) ?? emails[0];
+      return {
+        ...fapiMembershipJson(cs, m),
+        public_user_data: {
+          user_id: m.user_id,
+          identifier: primary?.email_address ?? user?.username ?? m.user_id,
+          first_name: user?.first_name ?? null,
+          last_name: user?.last_name ?? null,
+          image_url: user?.image_url ?? `https://img.clerk.com/preview?seed=${m.user_id}`,
+          has_image: Boolean(user?.image_url),
+        },
+      };
+    });
+    return respond(c, resolved, { data, total_count: matching.length });
+  });
 
   // User's organization memberships (FAPI path)
   app.get("/v1/me/organization_memberships", async (c) => {
