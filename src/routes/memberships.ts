@@ -41,7 +41,10 @@ export function membershipRoutes({ app, store, webhooks, tokenMap }: RouteContex
       return membershipResponse(m, org, user, emails);
     });
 
-    return c.json(data);
+    // Real Clerk answers a paginated list. @clerk/backend hands a bare array back
+    // as the result itself, so `const { data } = await getOrganizationMembershipList()`
+    // read undefined.
+    return c.json({ data, total_count: totalCount });
   });
 
   app.post("/v1/organizations/:orgId/memberships", async (c) => {
