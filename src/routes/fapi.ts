@@ -4,7 +4,7 @@ import { clerkError, userResponse, resolvePrimaryOrgClaims, clerkApiTokenVersion
 import { getClerkStore } from "../store.js";
 import { createSessionToken } from "./oauth.js";
 import { buildEnvironmentJson } from "./fapi-environment.js";
-import { fapiResponse, buildSessionJson, fapiMembershipJson } from "./fapi-serializers.js";
+import { fapiResponse, buildSessionJson, fapiMembershipJson, fapiOrganizationJson } from "./fapi-serializers.js";
 import { dispatchClerkEvent } from "../webhook-events.js";
 import type { ClerkClient, ClerkUser } from "../entities.js";
 import {
@@ -437,6 +437,20 @@ export function fapiRoutes({ app, store, webhooks, baseUrl }: RouteContext): voi
 
     const json = signUpJson(signUp);
     return respond(c, resolved, json, { signUp: json });
+  });
+
+  // clerk-js's `organization.reload()`. As in Clerk, only for a member, on a
+  // session of the requesting browser's own client.
+  app.get("/v1/organizations/:orgId", async (c) => {
+    const resolved = resolveClient(c, store);
+    const session = cs.sessions.findOneBy("clerk_id", c.req.query("_clerk_session_id") ?? "");
+    if (!session || session.status !== "active" || session.client_id !== resolved.client.client_id) {
+      return clerkError(c, 401, "authentication_invalid", "Unauthorized request");
+    }
+    const org = cs.organizations.findOneBy("clerk_id", c.req.param("orgId"));
+    const isMember = org && cs.memberships.findBy("user_id", session.user_id).some((m) => m.org_id === org.clerk_id);
+    if (!org || !isMember) return clerkError(c, 404, "resource_not_found", "Organization not found");
+    return respond(c, resolved, fapiOrganizationJson(org));
   });
 
   // FAPI session token creation
