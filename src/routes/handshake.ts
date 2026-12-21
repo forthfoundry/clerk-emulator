@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { SignJWT } from "jose";
 import type { RouteContext, Store } from "../framework/index.js";
-import { clerkApiTokenVersion, clerkError, isAuthResponse, requireSecretKey, resolvePrimaryOrgClaims } from "../route-helpers.js";
+import { clerkApiTokenVersion, clerkError, isAuthResponse, requireSecretKey, resolveSessionOrgClaims } from "../route-helpers.js";
 import { getClerkStore } from "../store.js";
 import { createSessionToken, keyPairPromise } from "./oauth.js";
 import {
@@ -75,7 +75,7 @@ export function handshakeRoutes({ app, store, baseUrl, tokenMap }: RouteContext)
         user,
         session.clerk_id,
         baseUrl,
-        resolvePrimaryOrgClaims(cs, user),
+        resolveSessionOrgClaims(cs, user, session),
         clerkApiTokenVersion(c),
       );
       directives.push(...cookie(SESSION_COOKIE, jwt));

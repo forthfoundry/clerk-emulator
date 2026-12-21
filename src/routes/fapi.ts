@@ -1,13 +1,13 @@
 import type { RouteContext, Store, Context, AppEnv } from "../framework/index.js";
 import { generateClerkId, nowUnix } from "../helpers.js";
-import { clerkError, userResponse, resolvePrimaryOrgClaims, clerkApiTokenVersion, organizationResponse } from "../route-helpers.js";
+import { clerkError, userResponse, resolveSessionOrgClaims, clerkApiTokenVersion, organizationResponse } from "../route-helpers.js";
 import { getClerkStore } from "../store.js";
 import { createSessionToken } from "./oauth.js";
 import { buildEnvironmentJson } from "./fapi-environment.js";
 import { fapiResponse, buildSessionJson, fapiMembershipJson, fapiOrganizationJson } from "./fapi-serializers.js";
 import { dispatchClerkEvent } from "../webhook-events.js";
 import { redeemSignInToken } from "./sign-in-tokens.js";
-import type { ClerkClient, ClerkUser } from "../entities.js";
+import type { ClerkClient, ClerkSession, ClerkUser } from "../entities.js";
 import {
   activeSessionsForClient,
   createClient,
@@ -490,12 +490,16 @@ export function fapiRoutes({ app, store, webhooks, baseUrl }: RouteContext): voi
     const user = cs.users.findOneBy("clerk_id", session.user_id);
     if (!user) return clerkError(c, 404, "RESOURCE_NOT_FOUND", "User not found");
 
+    // The session's active organization, or the one `getToken({ organizationId })`
+    // names ("" for the personal account) without making it active.
+    const body = await readFapiBody(c);
+    const orgOverride = "organization_id" in body ? body.organization_id || null : undefined;
     const jwt = await createSessionToken(
       store,
       user,
       sessionId,
       baseUrl,
-      resolvePrimaryOrgClaims(cs, user),
+      resolveSessionOrgClaims(cs, user, session, orgOverride),
       clerkApiTokenVersion(c),
     );
 
@@ -504,16 +508,33 @@ export function fapiRoutes({ app, store, webhooks, baseUrl }: RouteContext): voi
     return c.json({ object: "token", jwt });
   });
 
-  // Session touch: clerk-js's setActive. Switching the active session doesn't
-  // change which sessions exist, so __client_uat stays put.
+  // Session touch: clerk-js's setActive. `setActive({ organization })` sends
+  // `active_organization_id` ("" for the personal account), which the session
+  // keeps and its tokens carry from then on.
   app.post("/v1/client/sessions/:sessionId/touch", async (c) => {
     const resolved = resolveClient(c, store);
     const sessionId = c.req.param("sessionId");
     const session = cs.sessions.findOneBy("clerk_id", sessionId);
     if (!session) return clerkError(c, 404, "RESOURCE_NOT_FOUND", "Session not found");
 
-    cs.sessions.update(session.id, { last_active_at: nowUnix() });
-    cs.clients.update(resolved.client.id, { last_active_session_id: sessionId });
+    const body = await readFapiBody(c);
+    const user = cs.users.findOneBy("clerk_id", session.user_id);
+    const effectiveOrgId = user ? (resolveSessionOrgClaims(cs, user, session).orgId ?? null) : null;
+    const requestedOrgId = "active_organization_id" in body ? body.active_organization_id || null : undefined;
+    const switched = requestedOrgId !== undefined && requestedOrgId !== effectiveOrgId;
+
+    const patch: Partial<ClerkSession> = { last_active_at: nowUnix() };
+    if (switched) patch.last_active_organization_id = requestedOrgId;
+    cs.sessions.update(session.id, patch);
+
+    // Switching the active session doesn't change which sessions exist, so
+    // __client_uat stays put. Switching organization does move it on, so a
+    // server holding a __session minted for the old organization refreshes it
+    // instead of trusting it. Only a real switch moves it: a touch that keeps
+    // the organization would otherwise leave every other tab's token older
+    // than __client_uat.
+    if (switched) touchClient(store, resolved.client, { last_active_session_id: sessionId });
+    else cs.clients.update(resolved.client.id, { last_active_session_id: sessionId });
 
     // clerk-js's setActive reads the touched Session resource from `response`.
     const updated = cs.sessions.findOneBy("clerk_id", sessionId)!;

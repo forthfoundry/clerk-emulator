@@ -1,5 +1,5 @@
 import type { Store } from "../framework/index.js";
-import { userResponse, resolvePrimaryOrgClaims } from "../route-helpers.js";
+import { userResponse, resolveSessionOrgClaims } from "../route-helpers.js";
 import { getClerkStore } from "../store.js";
 import { createSessionToken, type SessionTokenVersion } from "./oauth.js";
 import type { ClerkUser, ClerkSession, ClerkOrganization, ClerkOrganizationMembership, ClerkClient } from "../entities.js";
@@ -74,7 +74,7 @@ export async function buildSessionJson(
   let userJson: Record<string, unknown> | null = null;
 
   if (user) {
-    const orgClaims = resolvePrimaryOrgClaims(cs, user);
+    const orgClaims = resolveSessionOrgClaims(cs, user, s);
     lastActiveOrgId = orgClaims.orgId ?? null;
     const jwt = await createSessionToken(store, user, s.clerk_id, baseUrl, orgClaims, tokenVersion);
     lastActiveToken = { object: "token", jwt };
