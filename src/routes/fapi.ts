@@ -1,10 +1,10 @@
 import type { RouteContext, Store, Context, AppEnv } from "../framework/index.js";
 import { generateClerkId, nowUnix } from "../helpers.js";
-import { clerkError, userResponse, resolvePrimaryOrgClaims, clerkApiTokenVersion } from "../route-helpers.js";
+import { clerkError, userResponse, resolvePrimaryOrgClaims, clerkApiTokenVersion, organizationResponse } from "../route-helpers.js";
 import { getClerkStore } from "../store.js";
 import { createSessionToken } from "./oauth.js";
 import { buildEnvironmentJson } from "./fapi-environment.js";
-import { fapiResponse, buildSessionJson, fapiMembershipJson } from "./fapi-serializers.js";
+import { fapiResponse, buildSessionJson, fapiMembershipJson, fapiOrganizationJson } from "./fapi-serializers.js";
 import { dispatchClerkEvent } from "../webhook-events.js";
 import { redeemSignInToken } from "./sign-in-tokens.js";
 import type { ClerkClient, ClerkUser } from "../entities.js";
@@ -522,6 +522,44 @@ export function fapiRoutes({ app, store, webhooks, baseUrl }: RouteContext): voi
   };
   app.post("/v1/client/sessions", removeAllSessionsHandler);
   app.delete("/v1/client/sessions", removeAllSessionsHandler);
+
+  // clerk-js's `organization.update({ name, slug })`: a PATCH, sent as POST with
+  // `_method=PATCH`. As in Clerk, only a member holding `org:sys_profile:manage`
+  // may, on a session of the requesting browser's own client.
+  const updateOrganizationHandler = async (c: Context<AppEnv>) => {
+    const method = (c.req.query("_method") ?? c.req.method).toUpperCase();
+    if (method !== "PATCH") return clerkError(c, 405, "method_not_allowed", "Method not allowed");
+    const resolved = resolveClient(c, store);
+    const session = cs.sessions.findOneBy("clerk_id", c.req.query("_clerk_session_id") ?? "");
+    if (!session || session.status !== "active" || session.client_id !== resolved.client.client_id) {
+      return clerkError(c, 401, "authentication_invalid", "Unauthorized request");
+    }
+    const org = cs.organizations.findOneBy("clerk_id", c.req.param("orgId") ?? "");
+    const membership = org
+      ? cs.memberships.findBy("user_id", session.user_id).find((m) => m.org_id === org.clerk_id)
+      : undefined;
+    if (!org || !membership) return clerkError(c, 404, "resource_not_found", "Organization not found");
+    if (!membership.permissions.includes("org:sys_profile:manage")) {
+      return clerkError(c, 403, "authorization_invalid", "You are not authorized to perform this request");
+    }
+
+    const body = await readFapiBody(c);
+    const patch: Record<string, unknown> = { updated_at_unix: nowUnix() };
+    if (body.name !== undefined) patch.name = body.name;
+    if (body.slug !== undefined) {
+      const holder = cs.organizations.findOneBy("slug", body.slug);
+      if (holder && holder.clerk_id !== org.clerk_id) {
+        return fapiFormError(c, "form_identifier_exists", "This slug is taken. Please try another.");
+      }
+      patch.slug = body.slug;
+    }
+    cs.organizations.update(org.id, patch);
+    const updated = cs.organizations.findOneBy("clerk_id", org.clerk_id)!;
+    dispatchClerkEvent(webhooks, "organization.updated", organizationResponse(updated));
+    return respond(c, resolved, fapiOrganizationJson(updated));
+  };
+  app.post("/v1/organizations/:orgId", updateOrganizationHandler);
+  app.patch("/v1/organizations/:orgId", updateOrganizationHandler);
 
   // Single session end (sign out of one session)
   const endSessionHandler = async (c: Context<AppEnv>) => {
