@@ -54,7 +54,11 @@ export function createServer(plugin: ServicePlugin, options: ServerOptions = {})
   let lastPruneAt = Math.floor(Date.now() / 1000);
 
   app.use("*", async (c, next) => {
-    const token = c.get("authToken") ?? "__anonymous__";
+    // Only requests made with a key are rate limited. Anonymous requests (every
+    // browser's Frontend API call) would otherwise share one budget, which a
+    // parallel browser suite on real clerk-js exhausts within the hour.
+    const token = c.get("authToken");
+    if (!token) return next();
     const now = Math.floor(Date.now() / 1000);
 
     if (now - lastPruneAt > 3600) {

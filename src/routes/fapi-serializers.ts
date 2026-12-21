@@ -2,12 +2,31 @@ import type { Store } from "../framework/index.js";
 import { userResponse, resolvePrimaryOrgClaims } from "../route-helpers.js";
 import { getClerkStore } from "../store.js";
 import { createSessionToken, type SessionTokenVersion } from "./oauth.js";
-import type { ClerkUser, ClerkSession, ClerkOrganizationMembership, ClerkClient } from "../entities.js";
+import type { ClerkUser, ClerkSession, ClerkOrganization, ClerkOrganizationMembership, ClerkClient } from "../entities.js";
 import { activeSessionsForClient, reloadClient } from "./fapi-client.js";
 
 // FAPI projection layer: builds the client/session/membership JSON shapes that
 // clerk-js consumes. FAPI uses millisecond timestamps and embeds resources
 // (vs the Backend API serializers in route-helpers.ts, which use seconds).
+
+// FAPI organization JSON. Shared by the membership embed and the routes that
+// answer clerk-js with an organization of its own.
+export function fapiOrganizationJson(org: ClerkOrganization): Record<string, unknown> {
+  return {
+    object: "organization",
+    id: org.clerk_id,
+    name: org.name,
+    slug: org.slug,
+    image_url: org.image_url,
+    has_image: org.image_url !== null,
+    members_count: org.members_count,
+    max_allowed_memberships: org.max_allowed_memberships,
+    admin_delete_enabled: org.admin_delete_enabled,
+    public_metadata: org.public_metadata,
+    created_at: org.created_at_unix * 1000,
+    updated_at: org.updated_at_unix * 1000,
+  };
+}
 
 // FAPI organization_membership JSON. Shared by the user-resource embed and the
 // /v1/me/organization_memberships list.
@@ -23,20 +42,7 @@ export function fapiMembershipJson(
     role: m.role,
     permissions: m.permissions,
     public_metadata: m.public_metadata,
-    organization: {
-      object: "organization",
-      id: org.clerk_id,
-      name: org.name,
-      slug: org.slug,
-      image_url: org.image_url,
-      has_image: org.image_url !== null,
-      members_count: org.members_count,
-      max_allowed_memberships: org.max_allowed_memberships,
-      admin_delete_enabled: org.admin_delete_enabled,
-      public_metadata: org.public_metadata,
-      created_at: org.created_at_unix * 1000,
-      updated_at: org.updated_at_unix * 1000,
-    },
+    organization: fapiOrganizationJson(org),
     created_at: m.created_at_unix * 1000,
     updated_at: m.updated_at_unix * 1000,
   };

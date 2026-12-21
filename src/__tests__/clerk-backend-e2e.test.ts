@@ -82,9 +82,11 @@ describe("Backend SDK lifecycle e2e (@clerk/backend over HTTP)", () => {
     });
     expect(membership.id).toBeTruthy();
 
-    const list = await clerk.organizations.getOrganizationMembershipList({ organizationId: org.id });
-    const members = Array.isArray(list) ? list : (list as any).data;
-    expect(members.length).toBeGreaterThanOrEqual(1);
+    const { data: members, totalCount } = await clerk.organizations.getOrganizationMembershipList({
+      organizationId: org.id,
+    });
+    expect(members.map((m) => m.publicUserData?.userId)).toContain(member.id);
+    expect(totalCount).toBe(members.length);
 
     const updated = await clerk.organizations.updateOrganizationMembership({
       organizationId: org.id,

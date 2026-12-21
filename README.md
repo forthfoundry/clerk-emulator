@@ -48,6 +48,8 @@ Configure via env: `PORT`, `HOST`, `CLERK_SECRET_KEY`, `CLERK_MACHINE_KEY`, `CLE
 
 `CLERK_PUBLISHABLE_KEY` should be the key your app uses (default `pk_test_ZW11bGF0ZS5leGFtcGxlLmNvbSQ`): Clerk names cookies with a suffix derived from it, so the cookies the emulator sets only line up when it matches. Webhooks with a `whsec_` secret are signed with Svix headers like Clerk's, so `verifyWebhook` and `svix` accept them; `CLERK_WEBHOOK_URL` + `CLERK_WEBHOOK_SECRET` register one from the environment.
 
+Every role holds only Clerk's `org:sys_*` permissions. To give the admin role the custom permissions your instance grants it in the Clerk dashboard, list them in `CLERK_EMULATOR_ADMIN_PERMISSIONS` (comma-separated, e.g. `org:billing:manage,org:reports:read`); memberships written after that carry them.
+
 Point the backend SDK at it:
 
 ```ts
@@ -128,6 +130,7 @@ Each browser or app install gets its own client, as with real Clerk, so two brow
 | Handshake | `GET /v1/client/handshake` (nonce and token formats), `GET /v1/clients/handshake_payload` |
 | Webhooks | Clerk-shaped resource events, Svix-signed for `whsec_` secrets |
 | Testing tokens | `@clerk/testing` compatible — `POST /v1/testing_tokens`, `__clerk_testing_token` |
+| Sign-in tokens | `POST /v1/sign_in_tokens` (`createSignInToken`), redeemed once by a FAPI sign-in with `strategy=ticket` |
 | _Out of scope_ | social sign-in, passkeys, SAML / enterprise SSO, multi-session, billing, profile management |
 
 ## Compatibility

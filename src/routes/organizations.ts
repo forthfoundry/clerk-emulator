@@ -36,7 +36,10 @@ export function organizationRoutes({ app, store, webhooks, tokenMap }: RouteCont
     return c.json(paged.map(organizationResponse));
   });
 
-  app.get("/v1/organizations/:orgId", (c) => {
+  app.get("/v1/organizations/:orgId", (c, next) => {
+    // clerk-js's `organization.reload()` uses the same path from the browser,
+    // with no secret key; the Frontend API answers it (fapi.ts).
+    if (!c.req.header("Authorization") || c.req.query("_is_native")) return next();
     const auth = requireSecretKey(c, tokenMap);
     if (isAuthResponse(auth)) return auth;
 
@@ -104,7 +107,10 @@ export function organizationRoutes({ app, store, webhooks, tokenMap }: RouteCont
     return c.json(response, 200);
   });
 
-  app.patch("/v1/organizations/:orgId", async (c) => {
+  app.patch("/v1/organizations/:orgId", async (c, next) => {
+    // clerk-js's `organization.update()` uses the same path from the browser,
+    // with no secret key; the Frontend API answers it (fapi.ts).
+    if (!c.req.header("Authorization") || c.req.query("_is_native")) return next();
     const auth = requireSecretKey(c, tokenMap);
     if (isAuthResponse(auth)) return auth;
 

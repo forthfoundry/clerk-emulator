@@ -1,11 +1,19 @@
 import type { RouteContext, Store, Context, AppEnv } from "../framework/index.js";
 import { generateClerkId, nowUnix } from "../helpers.js";
-import { clerkError, userResponse, resolvePrimaryOrgClaims, clerkApiTokenVersion, parsePagination } from "../route-helpers.js";
+import {
+  clerkError,
+  userResponse,
+  resolvePrimaryOrgClaims,
+  clerkApiTokenVersion,
+  organizationResponse,
+  parsePagination,
+} from "../route-helpers.js";
 import { getClerkStore } from "../store.js";
 import { createSessionToken } from "./oauth.js";
 import { buildEnvironmentJson } from "./fapi-environment.js";
-import { fapiResponse, buildSessionJson, fapiMembershipJson } from "./fapi-serializers.js";
+import { fapiResponse, buildSessionJson, fapiMembershipJson, fapiOrganizationJson } from "./fapi-serializers.js";
 import { dispatchClerkEvent } from "../webhook-events.js";
+import { redeemSignInToken } from "./sign-in-tokens.js";
 import type { ClerkClient, ClerkUser } from "../entities.js";
 import {
   activeSessionsForClient,
@@ -234,6 +242,28 @@ export function fapiRoutes({ app, store, webhooks, baseUrl }: RouteContext): voi
   app.post("/v1/client/sign_ins", async (c) => {
     const resolved = resolveClient(c, store);
     const body = await readFapiBody(c);
+
+    // A sign-in token from the Backend API (sign-in-tokens.ts) signs its user in
+    // outright: the ticket stands in for every factor.
+    if (body.strategy === "ticket") {
+      const ticketUserId = redeemSignInToken(store, body.ticket ?? "");
+      const ticketUser = ticketUserId ? cs.users.findOneBy("clerk_id", ticketUserId) : undefined;
+      if (!ticketUser) return fapiFormError(c, "ticket_invalid", "The ticket is invalid or has expired.");
+      const ticketSignIn: PendingSignIn = {
+        id: generateClerkId("sia_"),
+        client: resolved.client,
+        user: ticketUser,
+        status: "needs_first_factor",
+        createdSessionId: null,
+        firstFactorVerification: { status: "verified", strategy: "ticket" },
+        secondFactorVerification: null,
+      };
+      getSignIns(store).set(ticketSignIn.id, ticketSignIn);
+      completeSignIn(store, ticketSignIn);
+      const ticketJson = signInJson(cs, ticketSignIn);
+      return respond(c, resolved, ticketJson, { signIn: ticketJson });
+    }
+
     const identifier = (body.identifier as string) ?? "";
 
     // Clerk accepts an email address or a username as the identifier.
@@ -307,6 +337,11 @@ export function fapiRoutes({ app, store, webhooks, baseUrl }: RouteContext): voi
   app.post("/v1/client/sign_ins/:signInId/attempt_second_factor", async (c) => {
     const signIn = getSignIns(store).get(c.req.param("signInId"));
     if (!signIn) return clerkError(c, 404, "RESOURCE_NOT_FOUND", "Sign-in not found");
+    // Only a sign-in whose first factor is verified may take a second; otherwise
+    // the fixed TOTP code alone would sign anyone in, which Clerk refuses.
+    if (signIn.status !== "needs_second_factor") {
+      return clerkError(c, 422, "VERIFICATION_STRATEGY_NOT_VALID", "Sign-in is not awaiting a second factor");
+    }
     const resolved = resolveFlowClient(c, store, signIn.client);
 
     const body = await readFapiBody(c);
@@ -439,6 +474,20 @@ export function fapiRoutes({ app, store, webhooks, baseUrl }: RouteContext): voi
     return respond(c, resolved, json, { signUp: json });
   });
 
+  // clerk-js's `organization.reload()`. As in Clerk, only for a member, on a
+  // session of the requesting browser's own client.
+  app.get("/v1/organizations/:orgId", async (c) => {
+    const resolved = resolveClient(c, store);
+    const session = cs.sessions.findOneBy("clerk_id", c.req.query("_clerk_session_id") ?? "");
+    if (!session || session.status !== "active" || session.client_id !== resolved.client.client_id) {
+      return clerkError(c, 401, "authentication_invalid", "Unauthorized request");
+    }
+    const org = cs.organizations.findOneBy("clerk_id", c.req.param("orgId"));
+    const isMember = org && cs.memberships.findBy("user_id", session.user_id).some((m) => m.org_id === org.clerk_id);
+    if (!org || !isMember) return clerkError(c, 404, "resource_not_found", "Organization not found");
+    return respond(c, resolved, fapiOrganizationJson(org));
+  });
+
   // FAPI session token creation
   app.post("/v1/client/sessions/:sessionId/tokens", async (c) => {
     const sessionId = c.req.param("sessionId");
@@ -494,6 +543,44 @@ export function fapiRoutes({ app, store, webhooks, baseUrl }: RouteContext): voi
   };
   app.post("/v1/client/sessions", removeAllSessionsHandler);
   app.delete("/v1/client/sessions", removeAllSessionsHandler);
+
+  // clerk-js's `organization.update({ name, slug })`: a PATCH, sent as POST with
+  // `_method=PATCH`. As in Clerk, only a member holding `org:sys_profile:manage`
+  // may, on a session of the requesting browser's own client.
+  const updateOrganizationHandler = async (c: Context<AppEnv>) => {
+    const method = (c.req.query("_method") ?? c.req.method).toUpperCase();
+    if (method !== "PATCH") return clerkError(c, 405, "method_not_allowed", "Method not allowed");
+    const resolved = resolveClient(c, store);
+    const session = cs.sessions.findOneBy("clerk_id", c.req.query("_clerk_session_id") ?? "");
+    if (!session || session.status !== "active" || session.client_id !== resolved.client.client_id) {
+      return clerkError(c, 401, "authentication_invalid", "Unauthorized request");
+    }
+    const org = cs.organizations.findOneBy("clerk_id", c.req.param("orgId") ?? "");
+    const membership = org
+      ? cs.memberships.findBy("user_id", session.user_id).find((m) => m.org_id === org.clerk_id)
+      : undefined;
+    if (!org || !membership) return clerkError(c, 404, "resource_not_found", "Organization not found");
+    if (!membership.permissions.includes("org:sys_profile:manage")) {
+      return clerkError(c, 403, "authorization_invalid", "You are not authorized to perform this request");
+    }
+
+    const body = await readFapiBody(c);
+    const patch: Record<string, unknown> = { updated_at_unix: nowUnix() };
+    if (body.name !== undefined) patch.name = body.name;
+    if (body.slug !== undefined) {
+      const holder = cs.organizations.findOneBy("slug", body.slug);
+      if (holder && holder.clerk_id !== org.clerk_id) {
+        return fapiFormError(c, "form_identifier_exists", "This slug is taken. Please try another.");
+      }
+      patch.slug = body.slug;
+    }
+    cs.organizations.update(org.id, patch);
+    const updated = cs.organizations.findOneBy("clerk_id", org.clerk_id)!;
+    dispatchClerkEvent(webhooks, "organization.updated", organizationResponse(updated));
+    return respond(c, resolved, fapiOrganizationJson(updated));
+  };
+  app.post("/v1/organizations/:orgId", updateOrganizationHandler);
+  app.patch("/v1/organizations/:orgId", updateOrganizationHandler);
 
   // Single session end (sign out of one session)
   const endSessionHandler = async (c: Context<AppEnv>) => {
@@ -564,4 +651,12 @@ export function fapiRoutes({ app, store, webhooks, baseUrl }: RouteContext): voi
 
     return respond(c, resolved, { data, total_count: data.length });
   });
+
+  // clerk-js's organization switcher loads these beside the memberships. The
+  // emulator has no invitations to the user, domain suggestions or membership
+  // requests to report, so each is an empty list rather than a 404.
+  const emptyList = (c: Context<AppEnv>) => respond(c, resolveClient(c, store), { data: [], total_count: 0 });
+  app.get("/v1/me/organization_invitations", emptyList);
+  app.get("/v1/me/organization_suggestions", emptyList);
+  app.get("/v1/organizations/:orgId/membership_requests", emptyList);
 }

@@ -10,8 +10,21 @@ export function nowUnix(): number {
   return Math.floor(Date.now() / 1000);
 }
 
-// Canonical default system permissions for an organization role. Used by org
-// creation, membership create/update, and seeding so the lists never drift.
+// Custom permissions the admin role holds, from CLERK_EMULATOR_ADMIN_PERMISSIONS
+// (comma-separated `org:<feature>:<permission>`), as a Clerk dashboard grants
+// custom permissions to a role. `org:sys_*` and malformed entries are ignored.
+// Read on every call, so memberships written after a restart with a new value
+// carry it.
+function adminCustomPermissions(): string[] {
+  return (process.env.CLERK_EMULATOR_ADMIN_PERMISSIONS ?? "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p) => /^org:[^:]+:[^:]+$/.test(p) && !p.startsWith("org:sys_"));
+}
+
+// Canonical default permissions for an organization role: the system ones, and
+// for the admin the custom ones configured above. Used by org creation,
+// membership create/update, and seeding so the lists never drift.
 export function defaultOrganizationPermissions(role: string): string[] {
   if (role === "org:admin") {
     return [
@@ -21,9 +34,39 @@ export function defaultOrganizationPermissions(role: string): string[] {
       "org:sys_memberships:manage",
       "org:sys_domains:read",
       "org:sys_domains:manage",
+      ...adminCustomPermissions(),
     ];
   }
   return ["org:sys_memberships:read"];
+}
+
+// A v2 session token's org permissions, encoded as Clerk encodes them and as
+// @clerk/shared's jwtPayloadParser (behind @clerk/backend's `auth().has()`)
+// reads them:
+// - `fea` lists each org feature as `o:<feature>`;
+// - `o.per` lists the distinct permission names;
+// - `o.fpm` holds one decimal bitmask per feature, in `fea` order, with bit i
+//   (least significant first) set when that feature holds `per[i]`.
+// System permissions (`org:sys_*`) are left out, as Clerk leaves them out of
+// session tokens. Empty strings mean there is nothing to encode.
+export function encodeV2OrgPermissions(permissions: string[]): { fea: string; per: string; fpm: string } {
+  const features: string[] = [];
+  const names: string[] = [];
+  const granted = new Map<string, Set<string>>();
+  for (const permission of permissions) {
+    const [scope, feature, name] = permission.split(":");
+    if (scope !== "org" || !feature || !name || feature.startsWith("sys_")) continue;
+    if (!granted.has(feature)) {
+      granted.set(feature, new Set());
+      features.push(feature);
+    }
+    granted.get(feature)!.add(name);
+    if (!names.includes(name)) names.push(name);
+  }
+  const fpm = features.map((feature) =>
+    names.reduce((mask, name, i) => (granted.get(feature)!.has(name) ? mask | (1n << BigInt(i)) : mask), 0n).toString(),
+  );
+  return { fea: features.map((f) => `o:${f}`).join(","), per: names.join(","), fpm: fpm.join(",") };
 }
 
 export function createDefaultUser(): Omit<ClerkUser, "id" | "created_at" | "updated_at"> {
