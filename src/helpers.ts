@@ -10,8 +10,21 @@ export function nowUnix(): number {
   return Math.floor(Date.now() / 1000);
 }
 
-// Canonical default system permissions for an organization role. Used by org
-// creation, membership create/update, and seeding so the lists never drift.
+// Custom permissions the admin role holds, from CLERK_EMULATOR_ADMIN_PERMISSIONS
+// (comma-separated `org:<feature>:<permission>`), as a Clerk dashboard grants
+// custom permissions to a role. `org:sys_*` and malformed entries are ignored.
+// Read on every call, so memberships written after a restart with a new value
+// carry it.
+function adminCustomPermissions(): string[] {
+  return (process.env.CLERK_EMULATOR_ADMIN_PERMISSIONS ?? "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p) => /^org:[^:]+:[^:]+$/.test(p) && !p.startsWith("org:sys_"));
+}
+
+// Canonical default permissions for an organization role: the system ones, and
+// for the admin the custom ones configured above. Used by org creation,
+// membership create/update, and seeding so the lists never drift.
 export function defaultOrganizationPermissions(role: string): string[] {
   if (role === "org:admin") {
     return [
@@ -21,6 +34,7 @@ export function defaultOrganizationPermissions(role: string): string[] {
       "org:sys_memberships:manage",
       "org:sys_domains:read",
       "org:sys_domains:manage",
+      ...adminCustomPermissions(),
     ];
   }
   return ["org:sys_memberships:read"];

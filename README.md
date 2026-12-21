@@ -48,6 +48,8 @@ Configure via env: `PORT`, `HOST`, `CLERK_SECRET_KEY`, `CLERK_MACHINE_KEY`, `CLE
 
 `CLERK_PUBLISHABLE_KEY` should be the key your app uses (default `pk_test_ZW11bGF0ZS5leGFtcGxlLmNvbSQ`): Clerk names cookies with a suffix derived from it, so the cookies the emulator sets only line up when it matches. Webhooks with a `whsec_` secret are signed with Svix headers like Clerk's, so `verifyWebhook` and `svix` accept them; `CLERK_WEBHOOK_URL` + `CLERK_WEBHOOK_SECRET` register one from the environment.
 
+Every role holds only Clerk's `org:sys_*` permissions. To give the admin role the custom permissions your instance grants it in the Clerk dashboard, list them in `CLERK_EMULATOR_ADMIN_PERMISSIONS` (comma-separated, e.g. `org:billing:manage,org:reports:read`); memberships written after that carry them.
+
 Point the backend SDK at it:
 
 ```ts
