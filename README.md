@@ -128,6 +128,7 @@ Each browser or app install gets its own client, as with real Clerk, so two brow
 | Handshake | `GET /v1/client/handshake` (nonce and token formats), `GET /v1/clients/handshake_payload` |
 | Webhooks | Clerk-shaped resource events, Svix-signed for `whsec_` secrets |
 | Testing tokens | `@clerk/testing` compatible — `POST /v1/testing_tokens`, `__clerk_testing_token` |
+| Sign-in tokens | `POST /v1/sign_in_tokens` (`createSignInToken`), redeemed once by a FAPI sign-in with `strategy=ticket` |
 | _Out of scope_ | social sign-in, passkeys, SAML / enterprise SSO, multi-session, billing, profile management |
 
 ## Compatibility
