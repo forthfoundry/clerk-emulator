@@ -6,6 +6,7 @@ import { createSessionToken } from "./oauth.js";
 import { buildEnvironmentJson } from "./fapi-environment.js";
 import { fapiResponse, buildSessionJson, fapiMembershipJson } from "./fapi-serializers.js";
 import { dispatchClerkEvent } from "../webhook-events.js";
+import { redeemSignInToken } from "./sign-in-tokens.js";
 import type { ClerkClient, ClerkUser } from "../entities.js";
 import {
   activeSessionsForClient,
@@ -234,6 +235,28 @@ export function fapiRoutes({ app, store, webhooks, baseUrl }: RouteContext): voi
   app.post("/v1/client/sign_ins", async (c) => {
     const resolved = resolveClient(c, store);
     const body = await readFapiBody(c);
+
+    // A sign-in token from the Backend API (sign-in-tokens.ts) signs its user in
+    // outright: the ticket stands in for every factor.
+    if (body.strategy === "ticket") {
+      const ticketUserId = redeemSignInToken(store, body.ticket ?? "");
+      const ticketUser = ticketUserId ? cs.users.findOneBy("clerk_id", ticketUserId) : undefined;
+      if (!ticketUser) return fapiFormError(c, "ticket_invalid", "The ticket is invalid or has expired.");
+      const ticketSignIn: PendingSignIn = {
+        id: generateClerkId("sia_"),
+        client: resolved.client,
+        user: ticketUser,
+        status: "needs_first_factor",
+        createdSessionId: null,
+        firstFactorVerification: { status: "verified", strategy: "ticket" },
+        secondFactorVerification: null,
+      };
+      getSignIns(store).set(ticketSignIn.id, ticketSignIn);
+      completeSignIn(store, ticketSignIn);
+      const ticketJson = signInJson(cs, ticketSignIn);
+      return respond(c, resolved, ticketJson, { signIn: ticketJson });
+    }
+
     const identifier = (body.identifier as string) ?? "";
 
     // Clerk accepts an email address or a username as the identifier.
