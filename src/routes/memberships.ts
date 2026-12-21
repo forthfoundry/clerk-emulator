@@ -15,7 +15,10 @@ import { dispatchClerkEvent } from "../webhook-events.js";
 export function membershipRoutes({ app, store, webhooks, tokenMap }: RouteContext): void {
   const cs = getClerkStore(store);
 
-  app.get("/v1/organizations/:orgId/memberships", (c) => {
+  app.get("/v1/organizations/:orgId/memberships", (c, next) => {
+    // clerk-js's `organization.getMemberships()` uses the same path from the
+    // browser, with no secret key; the Frontend API answers it (fapi.ts).
+    if (!c.req.header("Authorization") || c.req.query("_is_native")) return next();
     const auth = requireSecretKey(c, tokenMap);
     if (isAuthResponse(auth)) return auth;
 
