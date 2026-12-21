@@ -120,6 +120,17 @@ Vanilla clerk-js is the same idea: `new Clerk(pk, { proxyUrl: "/__clerk" })`. Se
 
 The emulator serves its own `/sign-in` and `/sign-up`, clerk-js's `<SignIn>` and `<SignUp>` on its own origin, in place of Clerk's hosted Account Portal, and its environment names them as the instance's sign-in and sign-up URLs (`http://localhost:4000/sign-in` by default). So an app that sets no sign-in URL of its own works as it does against Clerk: `<SignInButton>` and `redirectToSignIn()` send the visitor there, and they come back to `redirect_url` signed in. clerk-js carries the dev browser token across in the URL, as it does for a Clerk development instance. Set `CLERK_SIGN_IN_URL` and `CLERK_SIGN_UP_URL` to name other pages (an app's own `/sign-in`, or the emulator's at another address); an app's own `signInUrl` option wins over either.
 
+Without `--seed`, the emulator starts with these accounts. Every verification code, an email code or a second factor, is `424242`; the emulator sends no email.
+
+| Account | Password | Organization |
+|---|---|---|
+| `alice@example.com` | `alice123` | Acme Corp, admin |
+| `bob@example.com` | none: signs in with an email code | Acme Corp, member |
+| `mfa@example.com` | `mfa12345`, then a TOTP code | none |
+| `test@example.com` | `test_password` | none |
+
+The sign-in page also carries an account picker, marked as the emulator's: choose any account, a new sign-up included, and be signed in as it with no password or code, a second factor included. It is a debugging shortcut with no counterpart on Clerk's own pages, beside the usual sign-in form rather than in its place. It signs in with a one-time sign-in token, as `signInTokens.createSignInToken` does, and answers only the emulator's own page.
+
 ### Next.js (`@clerk/nextjs`)
 
 `clerkMiddleware` and `auth()` work against the emulator, including the handshake the middleware uses to refresh missing or stale cookies. Two differences from the client-only setup:

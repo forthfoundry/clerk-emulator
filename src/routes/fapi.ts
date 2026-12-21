@@ -113,7 +113,12 @@ function signInJson(cs: ReturnType<typeof getClerkStore>, signIn: PendingSignIn)
   const primaryEmail = emails.find((e) => e.is_primary) ?? emails[0];
   const identifier = primaryEmail?.email_address ?? signIn.user.username ?? signIn.user.clerk_id;
 
-  const firstFactors: Record<string, unknown>[] = [{ strategy: "password", safe_identifier: identifier }];
+  // Forthfoundry fork: a password is offered only to a user who has one, as Clerk does. Offered
+  // to every user, clerk-js led one without a password (signed up by code, or seeded without one)
+  // to a password step they could not pass, and to the email code only through "Use another method".
+  const firstFactors: Record<string, unknown>[] = signIn.user.password_enabled
+    ? [{ strategy: "password", safe_identifier: identifier }]
+    : [];
   if (primaryEmail) {
     firstFactors.push({
       strategy: "email_code",
@@ -382,9 +387,15 @@ export function fapiRoutes({ app, store, webhooks, baseUrl }: RouteContext): voi
     const strategy = (body.strategy as string) ?? "password";
 
     if (strategy === "password") {
-      if (signIn.user.password_hash !== (body.password as string)) return fapiFormError(c, "form_password_incorrect", PASSWORD_INCORRECT);
+      if (!signIn.user.password_enabled || signIn.user.password_hash !== (body.password as string)) {
+        return fapiFormError(c, "form_password_incorrect", PASSWORD_INCORRECT);
+      }
     } else if (strategy === "email_code") {
       if ((body.code as string) !== EMULATE_EMAIL_CODE) return fapiFormError(c, "form_code_incorrect", CODE_INCORRECT);
+    } else {
+      // Forthfoundry fork: any other strategy is refused. It used to fall through unchecked, so an
+      // attempt naming a strategy the emulator does not check verified the first factor outright.
+      return clerkError(c, 422, "strategy_for_user_invalid", `Strategy ${strategy} is not supported for this sign-in`);
     }
 
     advanceAfterFirstFactor(store, signIn, strategy);
