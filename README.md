@@ -19,6 +19,14 @@ A local, offline emulator for [Clerk](https://clerk.com)'s Backend API (BAPI) an
 npm install --save-dev clerk-emulator
 ```
 
+This fork, [forthfoundry/clerk-emulator](https://github.com/forthfoundry/clerk-emulator), is published to GitHub Packages as `@forthfoundry/clerk-emulator`. Map the scope in your `.npmrc` (`@forthfoundry:registry=https://npm.pkg.github.com`), with a token that can read packages, then:
+
+```bash
+npm install --save-dev @forthfoundry/clerk-emulator
+```
+
+Its command is still `clerk-emulator`; import it from `@forthfoundry/clerk-emulator` where the examples below say `clerk-emulator`.
+
 ## Quick start
 
 Run the server:

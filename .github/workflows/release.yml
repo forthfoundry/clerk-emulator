@@ -2,8 +2,8 @@ name: Release
 
 # Changesets versioning. On main, this opens/updates a "Version Packages" PR
 # that applies queued changesets (bumps the version + updates CHANGELOG.md).
-# Publishing happens separately: merge that PR, then push a vX.Y.Z tag to
-# trigger publish.yml (npm trusted publishing).
+# Merging that PR publishes the new version: publish.yml publishes it to GitHub
+# Packages as @forthfoundry/clerk-emulator and tags it.
 on:
   push:
     branches: [main]

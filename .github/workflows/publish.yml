@@ -1,60 +1,124 @@
 name: Publish
 
-# Publishes to npm via OIDC trusted publishing (no NPM_TOKEN) when a v* tag is
-# pushed. One-time setup on npmjs.com: after the first publish, add a Trusted
-# Publisher (GitHub Actions -> this repo -> publish.yml). Provenance is emitted
-# automatically (package name matches the repo name).
+# Publishes this fork to GitHub Packages as @forthfoundry/clerk-emulator.
+#
+# Upstream (pjsny/clerk-emulator) publishes `clerk-emulator` to npm when a v* tag is pushed. That name
+# is upstream's: npm refuses a publish of it from here. So this fork publishes under the org's scope
+# instead, the way forthfoundry's other packages are released: merging a new version to main publishes
+# it. Versions still come from changesets, as upstream's do (release.yml opens the "Version Packages"
+# pull request); merging that pull request is what publishes.
+#
+# The scoped name, the registry and the repository are set here, at publish time, rather than in
+# package.json. package.json stays as upstream has it, so pulling upstream's changes into the fork
+# doesn't conflict on every upstream release (its version bump sits next to the name).
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+
+# Never cancel a publish half-way; a second push to main waits for the first.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+permissions:
+  contents: write # tag the published commit and create its GitHub Release
+  packages: write # publish to GitHub Packages
+
+env:
+  PACKAGE: "@forthfoundry/clerk-emulator"
 
 jobs:
   publish:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write # create the GitHub Release
-      id-token: write # required for npm OIDC trusted publishing
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          registry-url: https://registry.npmjs.org
+          cache: npm
+          # Maps @forthfoundry to GitHub Packages in a user-level .npmrc that reads NODE_AUTH_TOKEN.
+          # Only the steps below that set NODE_AUTH_TOKEN can authenticate with it.
+          registry-url: https://npm.pkg.github.com
+          scope: "@forthfoundry"
 
-      - name: Use npm >= 11.5.1 (required for OIDC trusted publishing)
-        run: npm install -g npm@latest
-
-      - run: npm ci
-
-      - run: npm run type-check
-
-      - run: npm run build
-
-      - run: npm test
-
-      - name: Publish (tokenless OIDC, automatic provenance)
-        # Idempotent: skip if this version is already on npm, so re-tagging or
-        # backfilling a tag for an already-published version doesn't fail.
+      - name: Is there a new version to publish?
+        id: version
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VERSION=$(node -p "require('./package.json').version")
-          if npm view "clerk-emulator@$VERSION" version >/dev/null 2>&1; then
-            echo "clerk-emulator@$VERSION is already published — skipping."
-          else
-            npm publish
+          version="$(node -p "require('./package.json').version")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+          # Changesets not yet applied mean the "Version Packages" pull request hasn't been merged:
+          # this commit's version number doesn't describe its changes yet, so publish nothing.
+          pending="$(find .changeset -name '*.md' ! -name README.md | wc -l)"
+          if [ "$pending" -gt 0 ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing published: $pending changeset(s) are waiting for the Version Packages pull request." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
 
-      - name: Create GitHub Release
-        # Idempotent: create the release for this tag (with its CHANGELOG entry)
-        # if one doesn't already exist.
+          # `npm view` prints the version when it is published, and fails with E404 when it (or the
+          # whole package) isn't. Any other failure stops the run rather than guessing.
+          if found="$(npm view "$PACKAGE@$version" version 2>"$RUNNER_TEMP/npm-view.err")"; then
+            :
+          elif grep -q E404 "$RUNNER_TEMP/npm-view.err"; then
+            found=""
+          else
+            cat "$RUNNER_TEMP/npm-view.err" >&2
+            echo "::error::Could not ask GitHub Packages whether $PACKAGE@$version is published"
+            exit 1
+          fi
+          if [ "$found" = "$version" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing published: $PACKAGE@$version is already on GitHub Packages." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.version.outputs.publish == 'true'
+        run: npm ci
+
+      - if: steps.version.outputs.publish == 'true'
+        run: npm run type-check
+
+      # Built here, without the token, and published below with --ignore-scripts, so nothing the
+      # build runs ever sees a token that can write packages (upstream's prepublishOnly would rebuild
+      # inside `npm publish`).
+      - if: steps.version.outputs.publish == 'true'
+        run: npm run build
+
+      - if: steps.version.outputs.publish == 'true'
+        run: npm test
+
+      - name: Publish to GitHub Packages
+        if: steps.version.outputs.publish == 'true'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npm pkg set \
+            name="$PACKAGE" \
+            publishConfig.registry=https://npm.pkg.github.com \
+            repository.url="git+https://github.com/$GITHUB_REPOSITORY.git" \
+            homepage="https://github.com/$GITHUB_REPOSITORY#readme" \
+            bugs="https://github.com/$GITHUB_REPOSITORY/issues"
+          npm publish --ignore-scripts
+
+      - name: Tag and create the GitHub Release
+        # The tag is made by the release, on the commit just published. If this step fails the
+        # package is published all the same, and a re-run publishes nothing: create the release by
+        # hand (`gh release create v<version> --target <commit>`).
+        if: steps.version.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          VERSION=$(node -p "require('./package.json').version")
-          if gh release view "v$VERSION" >/dev/null 2>&1; then
-            echo "Release v$VERSION already exists — skipping."
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release v$VERSION already exists, so it was left as it is."
           else
             NOTES=$(awk "/^## ${VERSION//./\\.}\$/{f=1;next} f&&/^## /{exit} f" CHANGELOG.md)
-            gh release create "v$VERSION" --title "v$VERSION" --notes "${NOTES:-Release v$VERSION}"
+            gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$VERSION" --notes "${NOTES:-Release v$VERSION}"
           fi
