@@ -594,8 +594,20 @@ describe("Clerk plugin integration", () => {
       const org = cs.organizations.findOneBy("slug", "acme")!;
       const res = await app.request(`${base}/v1/organizations/${org.clerk_id}/memberships`, { headers: authHeaders() });
       expect(res.status).toBe(200);
-      const body = (await res.json()) as Array<Record<string, unknown>>;
-      expect(body).toHaveLength(2);
+      const body = (await res.json()) as { data: Array<Record<string, unknown>>; total_count: number };
+      expect(body.data).toHaveLength(2);
+      expect(body.total_count).toBe(2);
+    });
+
+    it("counts every membership but pages the list", async () => {
+      const cs = getClerkStore(store);
+      const org = cs.organizations.findOneBy("slug", "acme")!;
+      const res = await app.request(`${base}/v1/organizations/${org.clerk_id}/memberships?limit=1`, {
+        headers: authHeaders(),
+      });
+      const body = (await res.json()) as { data: Array<Record<string, unknown>>; total_count: number };
+      expect(body.data).toHaveLength(1);
+      expect(body.total_count).toBe(2);
     });
 
     it("adds a member to organization", async () => {

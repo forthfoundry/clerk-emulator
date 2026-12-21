@@ -234,6 +234,46 @@ describe("Clerk plugin - FAPI (Frontend API)", () => {
       });
       expect(res.status).toBe(422);
     });
+
+    it("refuses a second factor before the first is verified", async () => {
+      const createRes = await form(`${emulator.url}/v1/client/sign_ins`, { identifier: "mfa@example.com" });
+      const { response: signIn } = (await createRes.json()) as { response: any };
+      expect(signIn.status).toBe("needs_first_factor");
+
+      const res = await form(`${emulator.url}/v1/client/sign_ins/${signIn.id}/attempt_second_factor`, {
+        strategy: "totp",
+        code: "424242",
+      });
+      expect(res.status).toBe(422);
+
+      // The sign-in is unchanged: still waiting on its first factor, with no session.
+      const passwordRes = await form(`${emulator.url}/v1/client/sign_ins/${signIn.id}/attempt_first_factor`, {
+        strategy: "password",
+        password: "mfa12345",
+      });
+      const { response: afterFirst } = (await passwordRes.json()) as { response: any };
+      expect(afterFirst.status).toBe("needs_second_factor");
+      expect(afterFirst.created_session_id).toBeNull();
+    });
+
+    it("refuses a second factor once the sign-in is complete", async () => {
+      const createRes = await form(`${emulator.url}/v1/client/sign_ins`, {
+        identifier: "mfa@example.com",
+        password: "mfa12345",
+      });
+      const { response: signIn } = (await createRes.json()) as { response: any };
+      const first = await form(`${emulator.url}/v1/client/sign_ins/${signIn.id}/attempt_second_factor`, {
+        strategy: "totp",
+        code: "424242",
+      });
+      expect(first.ok).toBe(true);
+
+      const again = await form(`${emulator.url}/v1/client/sign_ins/${signIn.id}/attempt_second_factor`, {
+        strategy: "totp",
+        code: "424242",
+      });
+      expect(again.status).toBe(422);
+    });
   });
 
   describe("sign-up", () => {
@@ -307,5 +347,21 @@ describe("Clerk plugin - FAPI (Frontend API)", () => {
       expect(response.total_count).toBe(response.data.length);
       expect(response.data[0].organization.slug).toBe("acme");
     });
+  });
+
+  describe("organization switcher lists", () => {
+    for (const path of [
+      "/v1/me/organization_invitations",
+      "/v1/me/organization_suggestions",
+      "/v1/organizations/org_any/membership_requests",
+    ]) {
+      it(`GET ${path} answers an empty list`, async () => {
+        const res = await fetch(`${emulator.url}${path}?_clerk_session_id=sess_any`);
+        expect(res.status).toBe(200);
+        const body = (await res.json()) as { response: { data: unknown[]; total_count: number }; client: unknown };
+        expect(body.response).toEqual({ data: [], total_count: 0 });
+        expect(body.client).toBeDefined();
+      });
+    }
   });
 });
