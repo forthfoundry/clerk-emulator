@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.1
+
+### Patch Changes
+
+- fc7bb89: Update locked dependencies with known security advisories. The container image now carries `hono` 4.13.27 and `@hono/node-server` 2.1.13.
+
 ## 1.4.0
 
 ### Minor Changes
