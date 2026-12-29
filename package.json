@@ -66,11 +66,8 @@
     "@changesets/cli": "^2.31.0",
     "@clerk/backend": "^3.4.13",
     "@types/node": "^22",
-    "tsup": "^8",
+    "tsup": "^9",
     "typescript": "^5.7",
     "vitest": "^4.1.0"
-  },
-  "overrides": {
-    "esbuild": "^0.28.1"
   }
 }
