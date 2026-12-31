@@ -69,5 +69,10 @@
     "tsup": "^9",
     "typescript": "^5.7",
     "vitest": "^4.1.0"
+  },
+  "overrides": {
+    "viem": {
+      "ws": "^8.23.4"
+    }
   }
 }
